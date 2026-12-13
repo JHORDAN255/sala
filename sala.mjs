@@ -38,6 +38,11 @@ button.p:active{transform:translateY(3px);box-shadow:0 1px 0 #8fb61c}
 .clock.low{background:var(--bad);animation:beat .5s infinite alternate}@keyframes beat{to{transform:scale(1.12)}}
 .q{font-size:1.4rem;font-weight:800;text-align:center;padding:22px 14px;margin:0 0 12px;line-height:1.3;font-family:'Baloo 2','DM Sans',sans-serif}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ftop{display:flex;justify-content:space-between;align-items:center;gap:10px;position:sticky;top:0;z-index:5;padding:8px 0;margin-bottom:6px;background:var(--bg)}
+.fck{font:800 1.7rem 'Baloo 2',sans-serif;background:var(--card2);border-radius:14px;padding:4px 14px}.fck.low{background:var(--bad);animation:beat .5s infinite alternate}
+.fnav{display:flex;gap:10px;margin:12px 0}.fnav button{flex:1}.fnav button:disabled{opacity:.4}
+.fmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:6px;margin:10px 0 14px}.fm{padding:8px 0;border-radius:10px;font-size:.9rem}.fm.on{background:var(--acc);color:var(--fg)}.fm.cur{outline:3px solid var(--ink)}
+.rv{font-size:.95rem}.rv div{margin-top:4px;color:var(--mut)}
 .ans{min-height:104px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:6px;text-align:left;padding:12px 14px;border-radius:18px;color:#101524;font-size:1.02rem;line-height:1.25;box-shadow:0 5px 0 rgba(0,0,0,.28)}
 .ans:active:not(:disabled){transform:translateY(4px);box-shadow:0 1px 0 rgba(0,0,0,.28)}
 .ans b{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:rgba(0,0,0,.2);color:#fff;font-size:.9rem}
@@ -96,9 +101,11 @@ document.addEventListener("keydown",function(e){var k=e.key.toLowerCase(),i="abc
 function confetti(){for(var i=0;i<28;i++){var s=document.createElement("span");s.className="rain";s.textContent=["🎉","✨","⭐","🏆"][i%4];s.style.left=Math.random()*100+"vw";s.style.animationDelay=Math.random()*.8+"s";document.body.appendChild(s);setTimeout(function(x){x.remove()},4000,s)}}
 function on(m){
  if(m.t==="err"){err(m.m);return}
+ if(m.t==="full"){fullStart(m);return}
+ if(m.t==="fdone"){fullDone(m);return}
  if(m.t==="room"){host=m.host;scr("lobby");$("lpin").textContent=m.pin;$("llink").textContent=location.host+"/#pin="+m.pin;
   $("lpl").innerHTML=m.players.map(function(p){return'<span class="chip"><i>'+em(p.a)+"</i>"+esc(p.n)+"</span>"}).join("");
-  $("lcount").textContent=m.players.length+(m.players.length===1?" jugador":" jugadores");
+  $("lcount").textContent=m.players.length+(m.players.length===1?" jugador":" jugadores")+(m.full?" · 📝 Examen completo: "+m.nq+" preguntas, "+Math.round(m.mins)+" min":"");
   $("lact").innerHTML=host?'<button class="p" id="st">Iniciar partida</button>':'<p class="msg">Esperando que el anfitrión inicie...</p>';
   if(host)$("st").onclick=function(){ws.send(JSON.stringify({t:"start"}))}}
  if(m.t==="q"){scr("game");clearInterval(tm);answered=false;curQ=m;var end=Date.now()+m.secs*1000;
@@ -110,20 +117,34 @@ function on(m){
   $("gs").innerHTML='<div class="gain '+(ok?"ok":"no")+'">'+(ok?"¡Correcto! +"+m.gain:(m.mine<0?"Sin respuesta":"Incorrecto"))+"</div>"+(m.e?'<div class="expl">'+esc(m.e)+"</div>":"");
   $("gn").innerHTML='<p class="msg">Vas en el puesto '+m.rank+" de "+m.n+"</p>"+rows(m.board,m.rank)+(host?'<br><button class="p" id="nx">'+(m.last?"Ver podio":"Siguiente")+"</button>":'<p class="msg">Siguiente pregunta en unos segundos...</p>');
   if(host)$("nx").onclick=function(){ws.send(JSON.stringify({t:"next"}))}}
- if(m.t==="end"){ended=true;scr("end");var b=m.board,pod=function(i,c){var p=b[i];return p?'<div class="pod '+c+'"><div class="em">'+em(p.a)+'</div><div class="nm">'+esc(p.n)+"</div><small>"+p.s+' pts</small><div class="blk">'+(i+1)+"</div></div>":""};
+ if(m.t==="end"){ended=true;scr("end");var b=m.board,pod=function(i,c){var p=b[i];return p?'<div class="pod '+c+'"><div class="em">'+em(p.a)+'</div><div class="nm">'+esc(p.n)+"</div><small>"+p.s+(m.full?' aciertos':' pts')+'</small><div class="blk">'+(i+1)+"</div></div>":""};
   $("end").innerHTML='<h2 style="text-align:center">Podio</h2><div class="podium">'+pod(1,"p2")+pod(0,"p1")+pod(2,"p3")+"</div>"+(b.length>3?b.slice(3,8).map(function(p,i){return'<div class="row"><span class="rk">'+(i+4)+'</span><span class="em">'+em(p.a)+'</span><span class="nm">'+esc(p.n)+"</span><b>"+p.s+"</b></div>"}).join(""):"")+'<br><button class="p" onclick="location.href=location.pathname">Jugar de nuevo</button>';
-  if(m.rank===1)confetti()}
+  if(m.full){FREV=m.rev;FOK=m.ok;$("end").insertAdjacentHTML("beforeend",revHTML())}if(m.rank===1)confetti()}
 }
+
+var FQ=[],FA=[],FI=0,FEND=0,ftm=null,FREV=null,FOK=0,fsure=false;
+function fclock(l){var s=Math.max(0,Math.ceil(l/1000)),h=Math.floor(s/3600),mi=Math.floor(s%3600/60),se=s%60;return h+":"+(mi<10?"0":"")+mi+":"+(se<10?"0":"")+se}
+function fullStart(m){scr("game");FQ=m.qs;FA=[];FI=0;fsure=false;FEND=Date.now()+m.left;clearInterval(ftm);fdraw();
+ ftm=setInterval(function(){var l=Math.max(0,FEND-Date.now()),c=$("fck");if(c){c.textContent="⏱️ "+fclock(l);c.classList.toggle("low",l<300000&&l>0)}},500)}
+function fdraw(){var q=FQ[FI],n=FQ.length,d=0,i;for(i=0;i<n;i++)if(FA[i]!=null)d++;
+ $("game").innerHTML='<div class="ftop"><div class="fck" id="fck">⏱️ '+fclock(FEND-Date.now())+'</div><span class="cnt">Respondidas '+d+" / "+n+'</span></div><div class="card q">'+(FI+1)+". "+esc(q.q)+'</div><div class="grid">'+q.o.map(function(o,k){return'<button class="ans'+(FA[FI]===k?" mine":"")+'" data-i="'+k+'"><b>'+"ABCDE"[k]+"</b><span>"+esc(o)+"</span></button>"}).join("")+'</div><div class="fnav"><button id="fp"'+(FI?"":" disabled")+'>← Anterior</button><button id="fn"'+(FI<n-1?"":" disabled")+'>Siguiente →</button></div><div class="fmap">'+FQ.map(function(_,k){return'<button class="fm'+(FA[k]!=null?" on":"")+(k===FI?" cur":"")+'" data-k="'+k+'">'+(k+1)+"</button>"}).join("")+'</div><button class="p" id="fsb">'+(fsure?"¿Entregar ya? Faltan "+(n-d)+" sin responder. Toca otra vez":"Entregar examen")+"</button>";
+ document.querySelectorAll("#game .ans").forEach(function(b){b.onclick=function(){var k=+b.dataset.i;FA[FI]=k;ws.send(JSON.stringify({t:"fa",i:FI,a:k}));fsure=false;fdraw()}});
+ $("fp").onclick=function(){FI--;fsure=false;fdraw()};$("fn").onclick=function(){FI++;fsure=false;fdraw()};
+ document.querySelectorAll(".fm").forEach(function(b){b.onclick=function(){FI=+b.dataset.k;fsure=false;fdraw()}});
+ $("fsb").onclick=function(){if(!fsure){fsure=true;fdraw();return}ws.send(JSON.stringify({t:"fsub"}));clearInterval(ftm);$("game").innerHTML='<p class="msg">Entregando...</p>'}}
+function revHTML(){if(!FREV)return"";var h='<h3 style="margin:18px 0 8px">Tu revisión: '+FOK+" / "+FQ.length+" correctas</h3>";
+ FREV.forEach(function(r,i){var q=FQ[i],ok=r.m===r.c;h+='<div class="card rv"><b>'+(i+1)+". "+(ok?"✅":(r.m<0?"⚪ Sin responder":"❌"))+"</b> "+esc(q.q)+(ok?"":"<div>Tu respuesta: "+(r.m<0?"—":esc(q.o[r.m]))+"</div>")+"<div>Correcta: <b>"+esc(q.o[r.c])+"</b></div>"+(r.e?'<div class="expl">'+esc(r.e)+"</div>":"")+"</div>"});return h}
+function fullDone(m){FREV=m.rev;FOK=m.ok;clearInterval(ftm);$("game").innerHTML='<div class="card" style="text-align:center"><h2>¡Examen entregado! 🎉</h2><div class="pin">'+m.ok+" / "+m.nq+'</div><p class="msg">Esperando a los demás para ver el podio...</p></div>'+revHTML()}
 loadHash();
 </script></body></html>
 `;
 
 const rooms = new Map();
 const send = (ws, m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); };
-const sorted = (r) => [...r.players.values()].sort((a, b) => b.s - a.s);
+const sorted = (r) => [...r.players.values()].sort((a, b) => b.s - a.s || (a.ft || 0) - (b.ft || 0));
 const board = (r) => sorted(r).map((p) => ({ n: p.n, a: p.a, s: p.s }));
 const bc = (r, m) => r.players.forEach((p) => send(p.ws, m));
-const lobby = (r) => r.players.forEach((p) => send(p.ws, { t: "room", pin: r.pin, host: p.ws === r.host, players: board(r) }));
+const lobby = (r) => r.players.forEach((p) => send(p.ws, { t: "room", pin: r.pin, host: p.ws === r.host, players: board(r), full: r.mode === "full", nq: r.qs.length, mins: r.total / 60 }));
 
 function clean(ex) {
   if (!ex || !Array.isArray(ex.qs)) return null;
@@ -155,6 +176,22 @@ function next(r) {
   if (r.i >= r.qs.length) { r.state = "end"; { const so = sorted(r), b = board(r); r.players.forEach((p) => send(p.ws, { t: "end", board: b, rank: so.indexOf(p) + 1 })); } return; }
   ask(r);
 }
+function startFull(r) {
+  r.state = "full";
+  const qs = r.qs.map((q) => ({ q: q.q, o: q.o }));
+  r.players.forEach((p) => { p.fa = []; p.sub = false; send(p.ws, { t: "full", qs, left: r.total * 1000 }); });
+  clearTimeout(r.tm); r.tm = setTimeout(() => finishFull(r), r.total * 1000 + 2000);
+}
+const fscore = (r, p) => { p.s = r.qs.reduce((a, q, i) => a + (p.fa[i] === q.c ? 1 : 0), 0); };
+const frev = (r, p) => r.qs.map((q, i) => ({ c: q.c, m: p.fa[i] == null ? -1 : p.fa[i], e: q.e }));
+function finishFull(r) {
+  if (r.state !== "full") return;
+  clearTimeout(r.tm); r.state = "end";
+  r.players.forEach((p) => { if (!p.sub) { p.sub = true; p.ft = Date.now(); } fscore(r, p); });
+  const so = sorted(r), b = board(r);
+  r.players.forEach((p) => send(p.ws, { t: "end", full: true, board: b, rank: so.indexOf(p) + 1, ok: p.s, rev: frev(r, p) }));
+}
+const chk = (r) => { if ([...r.players.values()].every((p) => p.sub)) finishFull(r); };
 function join(r, ws, nick, av) {
   let n = nick, k = 2;
   while ([...r.players.values()].some((p) => p.n === n)) n = nick + " " + k++;
@@ -183,7 +220,7 @@ wss.on("connection", (ws) => {
       if (!qs || !nick) return send(ws, { t: "err", m: "Examen invalido o falta el apodo." });
       let pin; do { pin = String(Math.floor(100000 + Math.random() * 900000)); } while (rooms.has(pin));
       const secs = Math.min(60, Math.max(10, Number(m.secs) || 20));
-      const r = { pin, host: ws, qs, secs, state: "lobby", i: -1, players: new Map(), ans: new Map(), ts: Date.now() };
+      const r = { pin, host: ws, qs, secs, state: "lobby", i: -1, players: new Map(), ans: new Map(), ts: Date.now(), mode: m.exam && m.exam.mode === "full" ? "full" : "kahoot", total: Math.min(9000, Math.max(60, Number(m.exam && m.exam.secs) || 3600)) };
       rooms.set(pin, r); join(r, ws, nick, m.av);
     } else if (m.t === "join" && !ws.room) {
       const r = rooms.get(String(m.pin || ""));
@@ -194,7 +231,9 @@ wss.on("connection", (ws) => {
       join(r, ws, nick, m.av);
     } else if (ws.room) {
       const r = ws.room;
-      if (m.t === "start" && ws === r.host && r.state === "lobby") { r.i = 0; ask(r); }
+      if (m.t === "start" && ws === r.host && r.state === "lobby") { if (r.mode === "full") startFull(r); else { r.i = 0; ask(r); } }
+      else if (m.t === "fa" && r.mode === "full" && r.state === "full") { const p = r.players.get(ws.id), q = r.qs[m.i]; if (p && !p.sub && q && Number.isInteger(m.a) && m.a >= 0 && m.a < q.o.length) p.fa[m.i] = m.a; }
+      else if (m.t === "fsub" && r.mode === "full" && r.state === "full") { const p = r.players.get(ws.id); if (p && !p.sub) { p.sub = true; p.ft = Date.now(); fscore(r, p); send(ws, { t: "fdone", ok: p.s, nq: r.qs.length, rev: frev(r, p) }); chk(r); } }
       else if (m.t === "answer" && r.state === "q" && !r.ans.has(ws.id) && Number.isInteger(m.i)) {
         r.ans.set(ws.id, { i: m.i, ms: Date.now() - r.t0 });
         if (r.ans.size >= r.players.size) reveal(r);
@@ -203,6 +242,7 @@ wss.on("connection", (ws) => {
   });
   ws.on("close", () => {
     const r = ws.room; if (!r) return;
+    if (r.mode === "full" && r.state === "full") { const p = r.players.get(ws.id); if (p && !p.sub) { p.sub = true; p.ft = Date.now(); fscore(r, p); } chk(r); return; }
     r.players.delete(ws.id);
     if (ws === r.host || !r.players.size) {
       clearTimeout(r.tm); if (r.state !== "end") bc(r, { t: "err", m: "El anfitrion salio. La partida termino." }); rooms.delete(r.pin);
@@ -210,7 +250,7 @@ wss.on("connection", (ws) => {
     else if (r.state === "q" && r.ans.size >= r.players.size) reveal(r);
   });
 });
-setInterval(() => { for (const [k, r] of rooms) if (Date.now() - r.ts > 2 * 3600 * 1000) { clearTimeout(r.tm); rooms.delete(k); } }, 600000).unref();
+setInterval(() => { for (const [k, r] of rooms) if (Date.now() - r.ts > 4 * 3600 * 1000) { clearTimeout(r.tm); rooms.delete(k); } }, 600000).unref();
 
 // Ping cada 25 s: evita que Render corte las conexiones inactivas y limpia las muertas
 setInterval(() => { for (const c of wss.clients) { if (c.alive === false) { c.terminate(); continue; } c.alive = false; try { c.ping(); } catch {} } }, 25000).unref();
